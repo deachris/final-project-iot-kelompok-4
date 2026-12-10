@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parfum Lab · Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#F4F2FA;--card:#fff;--ink:#241B3D;--mut:#6F6889;--line:#E6E2F1;--pri:#6B3FD6;--pri2:#EFE9FD;--rail:#2A1B4D;
+--s3:#D9468F;--s2:#6B3FD6;--s4:#0E9AA7;--s9:#E59A1F;--ok:#1F9D6B;--warn:#E59A1F;--bad:#D6453D}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Manrope,system-ui,sans-serif;font-variant-numeric:tabular-nums;display:flex;min-height:100vh}
+.rail{width:64px;background:var(--rail);display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 0;position:sticky;top:0;height:100vh}
+.logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#9A6BFF,#D9468F);display:grid;place-items:center;margin-bottom:14px}
+.rail button{width:44px;height:44px;border:0;border-radius:12px;background:transparent;color:#B9AEDD;cursor:pointer;display:grid;place-items:center}
+.rail button.on{background:rgba(255,255,255,.14);color:#fff}
+.rail button:hover{color:#fff}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.wrap{flex:1;min-width:0}
+.top{background:#fff;border-bottom:1px solid var(--line);padding:12px 28px 0;position:sticky;top:0;z-index:5}
+.top .l1{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.top h1{margin:0;font-size:18px;font-weight:800}
+.top .sub{color:var(--mut);font-size:13px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;background:#EEEAF6;color:var(--mut)}
+.chip i{width:8px;height:8px;border-radius:50%;background:#A59FBB}
+.chip.on{background:#E3F6EE;color:var(--ok)}.chip.on i{background:var(--ok)}
+.chip.warm{background:#FDF1DC;color:#B27312}.chip.warm i{background:var(--warn)}
+.sp{flex:1}
+.tabs{display:flex;gap:4px;margin-top:8px}
+.tabs button{border:0;background:none;padding:10px 14px;font:inherit;font-weight:700;color:var(--mut);cursor:pointer;border-bottom:3px solid transparent}
+.tabs button.on{color:var(--pri);border-color:var(--pri)}
+main{padding:22px 28px 40px;max-width:1500px}
+.view{display:none}.view.on{display:block}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;min-width:0;box-shadow:0 1px 2px rgba(36,27,61,.04)}
+.card h2{margin:0 0 10px;font-size:14px;font-weight:700;color:var(--mut)}
+.c3{grid-column:span 3}.c4{grid-column:span 4}.c8{grid-column:span 8}.c12{grid-column:span 12}.c6{grid-column:span 6}
+.gauge{text-align:center}
+.gauge svg{width:150px;height:84px;display:block;margin:0 auto}
+.gauge .v{font-size:30px;font-weight:800;line-height:1;margin-top:-30px}
+.gauge .n{font-weight:800;margin-top:10px}.gauge .d{font-size:12px;color:var(--mut)}
+label{display:block;font-size:12px;font-weight:700;color:var(--mut);margin:8px 0 4px}
+select,input{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;color:var(--ink);background:#fff}
+button.b{font:inherit;font-weight:700;cursor:pointer;border-radius:10px;padding:10px 14px;border:1px solid var(--pri);background:var(--pri);color:#fff}
+button.b.g{background:#fff;color:var(--pri)}button.b.r{background:#fff;color:var(--bad);border-color:#F0C3C0}
+button.b:disabled{opacity:.4;cursor:not-allowed}
+button.b:hover:not(:disabled){filter:brightness(.93)}
+:focus-visible{outline:3px solid #BBA4F5;outline-offset:2px}
+.row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}.row>*{flex:1}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0 10px}
+.step{border-radius:10px;padding:8px;background:#F4F2FA;color:var(--mut);text-align:center;font-weight:700;font-size:12px}
+.step.on{background:var(--pri);color:#fff}.step.done{background:var(--pri2);color:var(--pri)}
+.count{font-size:40px;font-weight:800;line-height:1}.count small{font-size:13px;color:var(--mut);font-weight:600;margin-left:4px}
+.bar{height:8px;background:#EEEAF6;border-radius:99px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;background:var(--pri);transition:width .4s}
+.msg{margin-top:10px;font-size:13px;color:var(--mut)}.msg.err{color:var(--bad);font-weight:600}
+.chart{position:relative;height:300px}
+.leg{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.leg button{border:1px solid var(--line);background:#fff;border-radius:99px;padding:3px 12px;font:inherit;font-weight:700;font-size:12px;cursor:pointer}
+.leg button.off{opacity:.4}.leg b{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:8px 10px;border:1px solid var(--line);white-space:nowrap;text-align:left}
+td.n,th.n{text-align:right}
+thead th{background:var(--rail);color:#fff;font-weight:700;border-color:#3d2d68}
+.ttl{background:var(--pri);color:#fff;font-weight:800;text-align:center;letter-spacing:.5px}
+tr.draft td{color:var(--mut);font-style:italic;background:#FBFAFE}
+tfoot td{font-weight:800;background:#F4F2FA}
+.ls{margin:0;padding:0;list-style:none}.ls li{display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)}
+.ok{color:var(--ok);font-weight:700}
+@media(max-width:1000px){.c3{grid-column:span 6}.c4,.c8,.c6{grid-column:span 12}main{padding:16px}.top{padding:10px 16px 0}}
+@media(max-width:560px){.rail{display:none}.c3{grid-column:span 12}}
+</style>
+</head>
+<body>
+<nav class="rail" aria-label="Menu">
+  <div class="logo"><svg class="i" style="stroke:#fff" viewBox="0 0 24 24"><path d="M9 3h6v3H9zM8 6h8l1 4v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9z"/></svg></div>
+  <button data-v="dash" class="on" title="Dashboard"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></button>
+  <button data-v="data" title="Dataset"><svg class="i" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></button>
+  <button data-v="rcn" title="Rancangan &amp; perbandingan"><svg class="i" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></button>
+</nav>
+<div class="wrap">
+  <header class="top">
+    <div class="l1">
+      <h1>Parfum Lab</h1>
+      <span class="sub">Original Non-Alcohol · Alcohol-Based · Inspired</span>
+      <span class="chip" id="chip"><i></i><span id="chipT">Menunggu alat</span></span>
+      <span class="sp"></span>
+      <a href="/api/export.csv" id="topExp"><button class="b">Ekspor CSV</button></a>
+    </div>
+    <div class="tabs">
+      <button data-v="dash" class="on">Dashboard</button><button data-v="data">Dataset</button><button data-v="rcn">Rancangan</button>
+    </div>
+  </header>
+
+  <main>
+  <section class="view on" id="v-dash">
+    <div class="grid">
+      <div id="gauges" class="c12" style="display:contents"></div>
+
+      <div class="card c4">
+        <h2>Pengambilan data</h2>
+        <label for="sel">ID Sampel</label>
+        <select id="sel"></select>
+        <div id="info" class="msg"></div>
+        <div class="steps" id="steps"></div>
+        <div class="count"><span id="cd">–</span><small id="cdT">detik</small></div>
+        <div class="bar"><i id="pg" style="width:0"></i></div>
+        <div class="msg" id="rec"></div>
+        <div class="row">
+          <button class="b" id="mulai">Mulai</button>
+          <button class="b g" id="simpan">Simpan</button>
+          <button class="b r" id="buang">Buang</button>
+        </div>
+        <div class="msg" id="pesan"></div>
+      </div>
+
+      <div class="card c8">
+        <h2>Grafik sensor (nilai ADC, real-time)</h2>
+        <div class="leg" id="leg"></div>
+        <div class="chart"><canvas id="grafik"></canvas></div>
+        <div class="msg">Area ungu muda = fase BACA (data direkam).</div>
+      </div>
+
+      <div class="card c8">
+        <h2>Data terbaru</h2>
+        <div class="tw"><table id="tbl10"></table></div>
+      </div>
+
+      <div class="card c4">
+        <h2>Progres dataset</h2>
+        <div class="count"><span id="total">0</span><small id="targetT">/ 200 data minimum</small></div>
+        <div class="bar"><i id="pTotal" style="width:0"></i></div>
+        <ul class="ls" id="perJenis" style="margin-top:14px"></ul>
+        <div class="msg" id="ulgSel"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" id="v-data">
+    <div class="card">
+      <h2>Tabel catatan · seluruh dataset</h2>
+      <div class="row" style="margin:0 0 12px">
+        <select id="fSel" style="max-width:260px;flex:none" aria-label="Filter ID Sampel"></select>
+        <select id="sep" style="max-width:200px;flex:none" aria-label="Pemisah CSV"><option value=",">Pemisah koma</option><option value=";">Pemisah titik koma</option></select>
+        <button class="b" id="expAll" style="flex:none">Ekspor dataset CSV</button>
+        <button class="b g" id="expSel" style="flex:none">Ekspor ID terpilih</button>
+        <span class="sp"></span>
+        <button class="b r" id="reset" style="flex:none">Hapus semua data</button>
+      </div>
+      <div class="tw" style="max-height:620px;overflow-y:auto"><table id="tblAll"></table></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-rcn">
+    <div class="grid">
+      <div class="card c12"><div class="tw"><table id="tblRcn"></table></div></div>
+      <div class="card c12">
+        <h2>Perbandingan rata-rata nilai sensor per jenis parfum</h2>
+        <div class="chart"><canvas id="banding"></canvas></div>
+      </div>
+    </div>
+  </section>
+  </main>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const SC = { mq3: '#D9468F', mq2: '#6B3FD6', mq4: '#0E9AA7', mq9: '#E59A1F' };
+const SD = { mq3: 'Alkohol / etanol', mq2: 'LPG, asap, propana', mq4: 'Metana / CNG', mq9: 'CO & gas mudah terbakar' };
+const PREF = ['mq3', 'mq2', 'mq4', 'mq9'];
+const urut = (a, b) => (PREF.indexOf(a) + 1 || 99) - (PREF.indexOf(b) + 1 || 99) || a.localeCompare(b, 0, { numeric: true });
+const nm = (k) => k.replace(/^mq(\d+)/i, 'MQ-$1').toUpperCase();
+const warna = (k, i) => SC[k] || ['#2F6FDE', '#8A8F98', '#C0392B'][i % 3];
+const jam = (ts) => new Date(ts).toLocaleTimeString('en-GB', { timeZone: 'Asia/Jakarta' });
+let S = null, sensors = [], hidden = new Set(), chart = null, bchart = null, view = 'dash', t0 = 0, pilih = false;
+
+const api = async (p, o) => {
+  const r = await fetch(p, o), b = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(b.error || r.status);
+  return b;
+};
+const post = (p, body) => api(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+
+document.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => {
+  view = b.dataset.v;
+  document.querySelectorAll('[data-v]').forEach((x) => x.classList.toggle('on', x.dataset.v === view));
+  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === 'v-' + view));
+  refresh();
+}));
+
+// ---------- tabel catatan (kolom sama dengan lembar akuisisi data) ----------
+function tabelCatatan(el, rows, keys) {
+  const head = ['ID Sampel', 'Jenis Parfum', 'Kondisi Pengamatan', 'Lama Penyimpanan', 'Ulangan Ke-', 'Tanggal', 'Waktu', ...keys.map(nm)];
+  el.innerHTML = '<thead><tr>' + head.map((h, i) => `<th class="${i > 6 ? 'n' : ''}">${h}</th>`).join('') + '</tr></thead><tbody>' +
+    (rows.length ? rows.map((r) => `<tr class="${r.status ? '' : 'draft'}"><td>${r.sample_id}</td><td>${r.jenis}</td><td>${r.kondisi}</td><td>${r.lama}</td><td>${r.ulangan}</td><td>${r.tanggal}</td><td>${r.waktu}</td>` +
+      keys.map((k) => `<td class="n">${r[k] ?? ''}</td>`).join('') + '</tr>').join('')
+      : `<tr><td colspan="${head.length}" style="color:var(--mut)">Belum ada data. Pilih ID Sampel lalu tekan Mulai.</td></tr>`) + '</tbody>';
+}
+
+// ---------- gauge ----------
+function renderGauges(last) {
+  $('#gauges').innerHTML = sensors.map((k) => {
+    const v = last?.[k], p = Math.min(100, ((v || 0) / 4095) * 100);
+    return `<div class="card c3 gauge"><svg viewBox="0 0 120 66"><path d="M10 60A50 50 0 0 1 110 60" pathLength="100" fill="none" stroke="#EEEAF6" stroke-width="11" stroke-linecap="round"/>
+    <path d="M10 60A50 50 0 0 1 110 60" pathLength="100" fill="none" stroke="${warna(k)}" stroke-width="11" stroke-linecap="round" stroke-dasharray="${p} 100"/></svg>
+    <div class="v">${v ?? '–'}</div><div class="n" style="color:${warna(k)}">${nm(k)}</div><div class="d">${SD[k] || 'Sensor tambahan'}</div></div>`;
+  }).join('');
+}
+
+// ---------- grafik deret waktu ----------
+const bandaBaca = { id: 'baca', beforeDatasetsDraw(c) {
+  const rows = c.$rows || [], x = c.scales.x, a = c.chartArea, g = c.ctx;
+  g.save(); g.fillStyle = 'rgba(107,63,214,.09)';
+  let s = null;
+  rows.forEach((r, i) => {
+    if (r.fase === 'BACA' && s === null) s = i;
+    if ((r.fase !== 'BACA' || i === rows.length - 1) && s !== null) { const l = x.getPixelForValue(s), rr = x.getPixelForValue(i); g.fillRect(l, a.top, rr - l, a.bottom - a.top); s = null; }
+  });
+  g.restore();
+} };
+function buatGrafik() {
+  chart?.destroy();
+  chart = new Chart($('#grafik'), {
+    type: 'line', plugins: [bandaBaca],
+    data: { labels: [], datasets: sensors.map((k, i) => ({ label: nm(k), key: k, data: [], hidden: hidden.has(k), borderColor: warna(k, i), borderWidth: 2.2, pointRadius: 0, tension: 0.3 })) },
+    options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: false } }, scales: { y: { min: 0, title: { display: true, text: 'Nilai ADC' } }, x: { ticks: { maxTicksLimit: 8 } } } },
+  });
+  $('#leg').innerHTML = sensors.map((k, i) => `<button data-k="${k}" class="${hidden.has(k) ? 'off' : ''}"><b style="background:${warna(k, i)}"></b>${nm(k)}</button>`).join('');
+  $('#leg').querySelectorAll('button').forEach((b, i) => (b.onclick = () => {
+    const k = b.dataset.k; hidden.has(k) ? hidden.delete(k) : hidden.add(k);
+    chart.data.datasets[i].hidden = hidden.has(k); chart.update(); b.classList.toggle('off');
+  }));
+}
+
+// ---------- kontrol pengambilan ----------
+const FASE = ['TUNGGU', 'BACA', 'BERSIH'];
+const FASE_T = { TUNGGU: 'Waktu tunggu', BACA: 'Pembacaan', BERSIH: 'Pembersihan' };
+function renderKontrol() {
+  const { run, alat, prosedur: P } = S;
+  if (!$('#sel').options.length) {
+    $('#sel').innerHTML = S.sampel.map((s) => `<option value="${s.id}">${s.id} · ${s.jenis} · ${s.kondisi} · ulangan ${s.ulangan}</option>`).join('') + `<option value="UJI">UJI · uji coba alat (tidak masuk dataset)</option>`;
+    $('#sel').onchange = () => { pilih = true; renderKontrol(); };
+  }
+  const aktif = run && run.fase.nama !== 'SELESAI';
+  $('#sel').disabled = !!run;
+  if (run) $('#sel').value = run.sample.id;
+  else if (!pilih) { const nx = S.sampel.find((s) => !S.selesai.includes(s.id)); if (nx) $('#sel').value = nx.id; }
+  [...$('#sel').options].forEach((o) => { o.text = o.text.replace(/^✓ /, ''); if (S.selesai.includes(o.value)) o.text = '✓ ' + o.text; });
+  const sm = S.sampel.find((s) => s.id === $('#sel').value);
+  $('#info').textContent = sm ? `Lama penyimpanan: ${sm.lama}` : 'Mode uji coba: data tidak masuk dataset.';
+  $('#steps').innerHTML = FASE.map((f, i) => {
+    const idx = run ? FASE.indexOf(run.fase.nama === 'SELESAI' ? 'BERSIH' : run.fase.nama) : -1;
+    const done = run && (run.fase.nama === 'SELESAI' || i < idx);
+    return `<div class="step ${run && i === idx && run.fase.nama !== 'SELESAI' ? 'on' : done ? 'done' : ''}">${FASE_T[f]}<br>${[P.tunggu, P.baca, P.bersih][i]} dtk</div>`;
+  }).join('');
+  const f = run?.fase;
+  $('#cdT').textContent = run ? (f.nama === 'SELESAI' ? 'selesai' : 'detik tersisa') : 'siap';
+  $('#pg').style.width = f && f.total ? (1 - f.sisa / f.total) * 100 + '%' : run ? '100%' : '0';
+  $('#rec').textContent = run ? `Data direkam: ${run.draft} ${run.saved ? '(sudah disimpan)' : '(draft, belum disimpan)'}` : '';
+  const ready = alat.online && !alat.warmup;
+  $('#mulai').disabled = !ready;
+  $('#simpan').disabled = !run || run.saved || !run.draft || ['TUNGGU', 'BACA'].includes(f.nama);
+  $('#buang').disabled = !run;
+  if (!run) $('#cd').textContent = '–';
+}
+setInterval(() => { // hitung mundur halus di sisi klien
+  if (!S?.run || !S.run.fase.total) return;
+  const sisa = Math.max(0, S.run.fase.sisa - (Date.now() - t0) / 1000);
+  $('#cd').textContent = Math.ceil(sisa);
+}, 250);
+
+const aksi = (p, body) => async () => {
+  $('#pesan').className = 'msg';
+  try { await post(p, body?.()); $('#pesan').textContent = ''; pilih = false; } catch (e) { $('#pesan').className = 'msg err'; $('#pesan').textContent = e.message; }
+  refresh();
+};
+$('#mulai').onclick = aksi('/api/mulai', () => ({ id: $('#sel').value }));
+$('#simpan').onclick = aksi('/api/simpan');
+$('#buang').onclick = aksi('/api/buang');
+
+// ---------- progres, rancangan ----------
+function renderProgres() {
+  const T = S.prosedur.targetData;
+  $('#total').textContent = S.total; $('#targetT').textContent = `/ ${T} data minimum`;
+  $('#pTotal').style.width = Math.min(100, (S.total / T) * 100) + '%';
+  $('#perJenis').innerHTML = S.jenis.map((j) => `<li><span>${j.jenis}</span><b>${j.n}</b></li>`).join('');
+  const kurang = S.grup.filter((g) => g.ulanganSelesai < S.prosedur.ulangan).length;
+  $('#ulgSel').textContent = kurang ? `${kurang} dari ${S.grup.length} kondisi belum lengkap ${S.prosedur.ulangan} ulangan.` : 'Semua kondisi sudah lengkap.';
+}
+function renderRancangan() {
+  const ks = sensors.length ? sensors : PREF;
+  const tot = S.grup.reduce((a, g) => a + g.n, 0);
+  $('#tblRcn').innerHTML = `<thead><tr><th class="ttl" colspan="${5 + ks.length}">TABEL RANCANGAN</th></tr><tr><th>ID Sampel</th><th>Jenis Parfum</th><th>Kondisi Pengamatan</th><th>Lama Penyimpanan</th>${ks.map((k) => `<th class="n">${nm(k)}</th>`).join('')}<th class="n">Jumlah Data</th></tr></thead><tbody>` +
+    S.grup.map((g) => `<tr><td>${g.rentang}</td><td>${g.jenis}</td><td>${g.kondisi}</td><td>${g.lama}</td>${ks.map((k) => `<td class="n">${g.avg[k] ?? ''}</td>`).join('')}<td class="n">${g.n} <span style="color:var(--mut)">(${g.ulanganSelesai}/${S.prosedur.ulangan} ulangan)</span></td></tr>`).join('') +
+    `</tbody><tfoot><tr><td colspan="${4 + ks.length}" style="text-align:center">Total</td><td class="n">${tot}</td></tr></tfoot>`;
+  const js = S.jenis.filter((j) => j.n);
+  const cols = ['#9AA0AE', '#2F9E7A', '#D9468F', '#6B3FD6'];
+  const data = { labels: ks.map(nm), datasets: js.map((j, i) => ({ label: j.jenis, data: ks.map((k) => j.avg[k] ?? 0), backgroundColor: ({ 'Kontrol (udara ruang)': cols[0], 'Original Non-Alcohol': cols[1], 'Alcohol-Based Perfume': cols[2], 'Inspired Perfume': cols[3] })[j.jenis] || cols[i % 4], borderRadius: 6 })) };
+  if (!bchart) bchart = new Chart($('#banding'), { type: 'bar', data, options: { responsive: true, maintainAspectRatio: false, animation: false, scales: { y: { beginAtZero: true, title: { display: true, text: 'Rata-rata ADC' } } } } });
+  else { bchart.data = data; bchart.update(); }
+}
+
+// ---------- refresh ----------
+async function refresh() {
+  try {
+    const [st, lv] = await Promise.all([api('/api/state'), api('/api/live?limit=150')]);
+    S = st; t0 = Date.now();
+    const ks = lv.sensors.length ? lv.sensors : sensors.length ? sensors : PREF;
+    if (ks.join() !== sensors.join()) { sensors = ks; buatGrafik(); }
+    const c = $('#chip');
+    c.className = 'chip ' + (S.alat.online ? (S.alat.warmup ? 'warm' : 'on') : '');
+    $('#chipT').textContent = S.alat.online ? `${S.alat.device} · ${S.alat.warmup ? 'pemanasan sensor' : 'mengirim data'}` : 'Alat offline';
+    renderKontrol(); renderProgres();
+    if (view === 'dash') {
+      chart.$rows = lv.rows;
+      chart.data.labels = lv.rows.map((r) => jam(r.ts));
+      chart.data.datasets.forEach((d) => (d.data = lv.rows.map((r) => r[d.key] ?? null)));
+      chart.update();
+      renderGauges(lv.rows[lv.rows.length - 1]);
+      const d = await api('/api/data?limit=10'); tabelCatatan($('#tbl10'), d.rows, d.sensors.length ? d.sensors : sensors);
+    } else if (view === 'data') {
+      if (!$('#fSel').options.length) $('#fSel').innerHTML = '<option value="">Semua ID Sampel</option>' + S.sampel.map((s) => `<option>${s.id}</option>`).join('') + '<option>UJI</option>';
+      const d = await api('/api/data?limit=1000' + ($('#fSel').value ? '&sample=' + $('#fSel').value : '')); tabelCatatan($('#tblAll'), d.rows, d.sensors.length ? d.sensors : sensors);
+    } else renderRancangan();
+  } catch (e) { $('#chip').className = 'chip'; $('#chipT').textContent = 'Server tidak terjangkau'; }
+}
+const sepv = () => encodeURIComponent($('#sep').value);
+$('#expAll').onclick = () => (location.href = `/api/export.csv?sep=${sepv()}`);
+$('#expSel').onclick = () => $('#fSel').value ? (location.href = `/api/export.csv?semua=1&sample=${$('#fSel').value}&sep=${sepv()}`) : alert('Pilih ID Sampel pada filter dulu.');
+$('#fSel').onchange = refresh;
+$('#reset').onclick = async () => { if (confirm('Hapus SEMUA data tersimpan?')) { await api('/api/data', { method: 'DELETE' }); refresh(); } };
+refresh(); setInterval(refresh, 2000);
+</script>
+</body>
+</html>
