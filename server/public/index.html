@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Parfum Lab · Dashboard</title>
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <style>
-:root{--bg:#F4F2FA;--card:#fff;--ink:#241B3D;--mut:#6F6889;--line:#E6E2F1;--pri:#6B3FD6;--pri2:#EFE9FD;--rail:#2A1B4D;
+:root{--disp:'Bricolage Grotesque','Instrument Sans',system-ui,sans-serif;--bg:#F4F2FA;--card:#fff;--ink:#241B3D;--mut:#6F6889;--line:#E6E2F1;--pri:#6B3FD6;--pri2:#EFE9FD;--rail:#2A1B4D;
 --s3:#D9468F;--s2:#6B3FD6;--s4:#0E9AA7;--s9:#E59A1F;--ok:#1F9D6B;--warn:#E59A1F;--bad:#D6453D}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Manrope,system-ui,sans-serif;font-variant-numeric:tabular-nums;display:flex;min-height:100vh}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 'Instrument Sans',system-ui,sans-serif;font-variant-numeric:tabular-nums;display:flex;min-height:100vh}
 .rail{width:64px;background:var(--rail);display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 0;position:sticky;top:0;height:100vh}
 .logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#9A6BFF,#D9468F);display:grid;place-items:center;margin-bottom:14px}
 .rail button{width:44px;height:44px;border:0;border-radius:12px;background:transparent;color:#B9AEDD;cursor:pointer;display:grid;place-items:center}
@@ -70,6 +70,7 @@ tfoot td{font-weight:800;background:#F4F2FA}
 .ok{color:var(--ok);font-weight:700}
 @media(max-width:1000px){.c3{grid-column:span 6}.c4,.c8,.c6{grid-column:span 12}main{padding:16px}.top{padding:10px 16px 0}}
 @media(max-width:560px){.rail{display:none}.c3{grid-column:span 12}}
+.top h1,.count,.gauge .v,.gauge .n,.card h2,.ttl{font-family:var(--disp)}
 </style>
 </head>
 <body>
@@ -100,9 +101,22 @@ tfoot td{font-weight:800;background:#F4F2FA}
 
       <div class="card c4">
         <h2>Pengambilan data</h2>
-        <label for="sel">ID Sampel</label>
-        <select id="sel"></select>
+        <label for="fc">Kode sampel</label>
+        <input id="fc" placeholder="Ketik kode, mis. O001" autocomplete="off" spellcheck="false" style="text-transform:uppercase;font-weight:700">
+        <label for="fk">Keterangan</label>
+        <input id="fk" placeholder="mis. Menit ke-0 / 5 mL / nama parfum" autocomplete="off">
+        <label for="fl">Lama penyimpanan (opsional)</label>
+        <input id="fl" placeholder="mis. 0 menit" autocomplete="off">
+        <label for="fj">Jenis sampel (isi hanya jika kode baru)</label>
+        <input id="fj" placeholder="otomatis dari kode" autocomplete="off">
         <div id="info" class="msg"></div>
+        <label style="margin-top:12px">Durasi fase (detik)</label>
+        <div class="row" style="margin-top:0">
+          <div><label for="pt" style="margin-top:0">Tunggu</label><input id="pt" type="number" min="1" max="3600" inputmode="numeric"></div>
+          <div><label for="pb" style="margin-top:0">Baca</label><input id="pb" type="number" min="1" max="3600" inputmode="numeric"></div>
+          <div><label for="pbr" style="margin-top:0">Bersih</label><input id="pbr" type="number" min="1" max="3600" inputmode="numeric"></div>
+        </div>
+        <div class="msg" id="pwarn" style="margin-top:6px"></div>
         <div class="steps" id="steps"></div>
         <div class="count"><span id="cd">–</span><small id="cdT">detik</small></div>
         <div class="bar"><i id="pg" style="width:0"></i></div>
@@ -118,6 +132,7 @@ tfoot td{font-weight:800;background:#F4F2FA}
       <div class="card c8">
         <h2>Grafik sensor (nilai ADC, real-time)</h2>
         <div class="leg" id="leg"></div>
+        <div class="row" style="margin:0 0 8px;align-items:center"><button class="b g" id="bset" style="flex:none">Set baseline (udara bersih)</button><button class="b g" id="breset" style="flex:none">Reset</button><span class="msg" id="bmsg" style="margin:0"></span></div>
         <div class="chart"><canvas id="grafik"></canvas></div>
         <div class="msg">Area ungu muda = fase BACA (data direkam).</div>
       </div>
@@ -173,7 +188,7 @@ const urut = (a, b) => (PREF.indexOf(a) + 1 || 99) - (PREF.indexOf(b) + 1 || 99)
 const nm = (k) => k.replace(/^mq(\d+)/i, 'MQ-$1').toUpperCase();
 const warna = (k, i) => SC[k] || ['#2F6FDE', '#8A8F98', '#C0392B'][i % 3];
 const jam = (ts) => new Date(ts).toLocaleTimeString('en-GB', { timeZone: 'Asia/Jakarta' });
-let S = null, sensors = [], hidden = new Set(), chart = null, bchart = null, view = 'dash', t0 = 0, pilih = false;
+let S = null, sensors = [], hidden = new Set(), base = {}, chart = null, bchart = null, view = 'dash', t0 = 0, pilih = false;
 
 const api = async (p, o) => {
   const r = await fetch(p, o), b = await r.json().catch(() => ({}));
@@ -199,12 +214,18 @@ function tabelCatatan(el, rows, keys) {
 }
 
 // ---------- gauge ----------
+function selisih(k, v) {
+  const b = base[k];
+  if (v == null || !b) return '<div class="d" style="margin-top:6px">Baseline belum diatur</div>';
+  const d = v - b, pct = (d / b) * 100, kuat = Math.abs(pct) >= 5;
+  return `<div class="d" style="margin-top:6px;font-weight:700;color:${kuat ? warna(k) : 'var(--mut)'}">${d >= 0 ? '+' : ''}${d} (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%) dari baseline ${b}</div>`;
+}
 function renderGauges(last) {
   $('#gauges').innerHTML = sensors.map((k) => {
     const v = last?.[k], p = Math.min(100, ((v || 0) / 4095) * 100);
     return `<div class="card c3 gauge"><svg viewBox="0 0 120 66"><path d="M10 60A50 50 0 0 1 110 60" pathLength="100" fill="none" stroke="#EEEAF6" stroke-width="11" stroke-linecap="round"/>
     <path d="M10 60A50 50 0 0 1 110 60" pathLength="100" fill="none" stroke="${warna(k)}" stroke-width="11" stroke-linecap="round" stroke-dasharray="${p} 100"/></svg>
-    <div class="v">${v ?? '–'}</div><div class="n" style="color:${warna(k)}">${nm(k)}</div><div class="d">${SD[k] || 'Sensor tambahan'}</div></div>`;
+    <div class="v">${v ?? '–'}</div><div class="n" style="color:${warna(k)}">${nm(k)}</div><div class="d">${SD[k] || 'Sensor tambahan'}</div>${selisih(k, v)}</div>`;
   }).join('');
 }
 
@@ -239,17 +260,25 @@ const FASE = ['TUNGGU', 'BACA', 'BERSIH'];
 const FASE_T = { TUNGGU: 'Waktu tunggu', BACA: 'Pembacaan', BERSIH: 'Pembersihan' };
 function renderKontrol() {
   const { run, alat, prosedur: P } = S;
-  if (!$('#sel').options.length) {
-    $('#sel').innerHTML = S.sampel.map((s) => `<option value="${s.id}">${s.id} · ${s.jenis} · ${s.kondisi} · ulangan ${s.ulangan}</option>`).join('') + `<option value="UJI">UJI · uji coba alat (tidak masuk dataset)</option>`;
-    $('#sel').onchange = () => { pilih = true; renderKontrol(); };
-  }
-  const aktif = run && run.fase.nama !== 'SELESAI';
-  $('#sel').disabled = !!run;
-  if (run) $('#sel').value = run.sample.id;
-  else if (!pilih) { const nx = S.sampel.find((s) => !S.selesai.includes(s.id)); if (nx) $('#sel').value = nx.id; }
-  [...$('#sel').options].forEach((o) => { o.text = o.text.replace(/^✓ /, ''); if (S.selesai.includes(o.value)) o.text = '✓ ' + o.text; });
-  const sm = S.sampel.find((s) => s.id === $('#sel').value);
-  $('#info').textContent = sm ? `Lama penyimpanan: ${sm.lama}` : 'Mode uji coba: data tidak masuk dataset.';
+  const F = ['#fc', '#fk', '#fl', '#fj'];
+  if (!$('#fc').oninput) F.forEach((f) => ($(f).oninput = renderKontrol));
+  F.forEach((f) => ($(f).disabled = !!run));
+  if (run) { $('#fc').value = run.sample.id; $('#fk').value = run.sample.kondisi; $('#fl').value = run.sample.lama; }
+  [['#pt', 'tunggu'], ['#pb', 'baca'], ['#pbr', 'bersih']].forEach(([id, k]) => {
+    const el = $(id);
+    if (document.activeElement !== el) el.value = P[k];
+    el.disabled = !!run && !(run.saved && run.fase.nama === 'SELESAI');
+    if (!el.onchange) el.onchange = simpanProsedur;
+  });
+  $('#pwarn').textContent = P.baca < 60 || P.bersih < 60 ? 'Perhatian: brief tugas meminta durasi baca dan bersih minimal 60 detik.' : '';
+  const kode = $('#fc').value.trim().toUpperCase().replace(/\s/g, '');
+  const jn = $('#fj').value.trim() || S.kodeJenis[(kode.match(/^[A-Z]+/) || [''])[0]];
+  const valid = kode === 'UJI' || (kode && jn);
+  $('#info').textContent = run ? `Kode ${run.sample.id} · ${run.sample.jenis} · ulangan ke-${run.sample.ulangan}` + (run.sample.id === 'UJI' ? ' (uji coba, tidak masuk dataset)' : '')
+    : !kode ? 'Ketik kode sampel. Awalan dikenal: K (kontrol), O, A, I, OA (parfum asli + alkohol). Kode UJI = uji coba.'
+    : kode === 'UJI' ? 'Mode uji coba: data tidak masuk dataset.'
+    : jn ? `${jn}` + (S.ids.includes(kode) ? ' · kode ini sudah tersimpan, data lama akan ditimpa' : '')
+    : 'Awalan kode baru: isi kolom Jenis sampel.';
   $('#steps').innerHTML = FASE.map((f, i) => {
     const idx = run ? FASE.indexOf(run.fase.nama === 'SELESAI' ? 'BERSIH' : run.fase.nama) : -1;
     const done = run && (run.fase.nama === 'SELESAI' || i < idx);
@@ -260,7 +289,7 @@ function renderKontrol() {
   $('#pg').style.width = f && f.total ? (1 - f.sisa / f.total) * 100 + '%' : run ? '100%' : '0';
   $('#rec').textContent = run ? `Data direkam: ${run.draft} ${run.saved ? '(sudah disimpan)' : '(draft, belum disimpan)'}` : '';
   const ready = alat.online && !alat.warmup;
-  $('#mulai').disabled = !ready;
+  $('#mulai').disabled = !ready || !valid;
   $('#simpan').disabled = !run || run.saved || !run.draft || ['TUNGGU', 'BACA'].includes(f.nama);
   $('#buang').disabled = !run;
   if (!run) $('#cd').textContent = '–';
@@ -273,10 +302,16 @@ setInterval(() => { // hitung mundur halus di sisi klien
 
 const aksi = (p, body) => async () => {
   $('#pesan').className = 'msg';
-  try { await post(p, body?.()); $('#pesan').textContent = ''; pilih = false; } catch (e) { $('#pesan').className = 'msg err'; $('#pesan').textContent = e.message; }
+  try { await post(p, body?.()); $('#pesan').textContent = ''; } catch (e) { $('#pesan').className = 'msg err'; $('#pesan').textContent = e.message; }
   refresh();
 };
-$('#mulai').onclick = aksi('/api/mulai', () => ({ id: $('#sel').value }));
+async function simpanProsedur() {
+  $('#pesan').className = 'msg';
+  try { await post('/api/prosedur', { tunggu: +$('#pt').value, baca: +$('#pb').value, bersih: +$('#pbr').value }); $('#pesan').textContent = ''; }
+  catch (e) { $('#pesan').className = 'msg err'; $('#pesan').textContent = e.message; }
+  refresh();
+}
+$('#mulai').onclick = aksi('/api/mulai', () => ({ kode: $('#fc').value, keterangan: $('#fk').value, lama: $('#fl').value, jenis: $('#fj').value }));
 $('#simpan').onclick = aksi('/api/simpan');
 $('#buang').onclick = aksi('/api/buang');
 
@@ -306,7 +341,7 @@ function renderRancangan() {
 async function refresh() {
   try {
     const [st, lv] = await Promise.all([api('/api/state'), api('/api/live?limit=150')]);
-    S = st; t0 = Date.now();
+    S = st; t0 = Date.now(); base = lv.baseline || {};
     const ks = lv.sensors.length ? lv.sensors : sensors.length ? sensors : PREF;
     if (ks.join() !== sensors.join()) { sensors = ks; buatGrafik(); }
     const c = $('#chip');
@@ -321,11 +356,13 @@ async function refresh() {
       renderGauges(lv.rows[lv.rows.length - 1]);
       const d = await api('/api/data?limit=10'); tabelCatatan($('#tbl10'), d.rows, d.sensors.length ? d.sensors : sensors);
     } else if (view === 'data') {
-      if (!$('#fSel').options.length) $('#fSel').innerHTML = '<option value="">Semua ID Sampel</option>' + S.sampel.map((s) => `<option>${s.id}</option>`).join('') + '<option>UJI</option>';
+      if (!$('#fSel').options.length) $('#fSel').innerHTML = '<option value="">Semua ID Sampel</option>' + S.ids.map((i) => `<option>${i}</option>`).join('');
       const d = await api('/api/data?limit=1000' + ($('#fSel').value ? '&sample=' + $('#fSel').value : '')); tabelCatatan($('#tblAll'), d.rows, d.sensors.length ? d.sensors : sensors);
     } else renderRancangan();
   } catch (e) { $('#chip').className = 'chip'; $('#chipT').textContent = 'Server tidak terjangkau'; }
 }
+$('#bset').onclick = async () => { try { await post('/api/baseline'); $('#bmsg').textContent = 'Baseline tersimpan.'; } catch (e) { $('#bmsg').textContent = e.message; } refresh(); };
+$('#breset').onclick = async () => { await api('/api/baseline', { method: 'DELETE' }); $('#bmsg').textContent = ''; refresh(); };
 const sepv = () => encodeURIComponent($('#sep').value);
 $('#expAll').onclick = () => (location.href = `/api/export.csv?sep=${sepv()}`);
 $('#expSel').onclick = () => $('#fSel').value ? (location.href = `/api/export.csv?semua=1&sample=${$('#fSel').value}&sep=${sepv()}`) : alert('Pilih ID Sampel pada filter dulu.');

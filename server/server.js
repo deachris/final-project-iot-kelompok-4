@@ -1,19 +1,64 @@
 import express from 'express';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import db from './db.js';
+import db, { DATA_DIR } from './db.js';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { flatten, sensorKeys, buildCsv, urut } from './util.js';
-import { PROSEDUR, SAMPEL, GRUP, UJI } from './rancangan.js';
+
+// ================= PENGATURAN RANCANGAN (ubah di sini bila perlu) =================
+const PROSEDUR = {
+  tunggu: 30,   // detik: waktu tunggu setelah sampel didekatkan ke sensor (stabilisasi)
+  baca: 60,    // detik: durasi pembacaan (minimal 60)
+  bersih: 60,  // detik: pembersihan sensor antar sampel (minimal 60)
+  ulangan: 5,   // jumlah ulangan tiap kondisi (minimal 5)
+  interval: 2,  // detik antar data dari alat
+  targetData: 200, // minimal total data
+};
+const ORI = 'Original Non-Alcohol', ALK = 'Alcohol-Based Perfume', INS = 'Inspired Perfume';
+// Huruf awal kode -> jenis sampel (dipakai otomatis saat kode diketik)
+const JENIS_KODE = { K: 'Kontrol (udara ruang)', O: ORI, A: ALK, I: INS, OA: 'Original + Alcohol' };
+const GRUP = [
+  ['K0', 'Kontrol (udara ruang)', 'Kontrol', 'Sesuai definisi kontrol'],
+  ['O0', ORI, 'Menit ke-0', '0 menit'], ['O1', ORI, 'Menit ke-15', '15 menit'],
+  ['A0', ALK, 'Menit ke-0', '0 menit'], ['A1', ALK, 'Menit ke-15', '15 menit'],
+  ['I0', INS, 'Menit ke-0', '0 menit'], ['I1', INS, 'Menit ke-15', '15 menit'],
+  ['OA0', 'Original + Alcohol', 'Menit ke-0', '0 menit'],   // parfum asli + etanol
+].map(([awal, jenis, kondisi, lama]) => ({ awal, jenis, kondisi, lama }));
+// ID: K01..K05, O001..O005, O101..O105, dst (pola sama dengan lembar rancangan)
+const kode = (g, n) => (g.awal === 'K0' ? 'K0' : g.awal + '0') + n;
+const SAMPEL = GRUP.flatMap((g) =>
+  Array.from({ length: PROSEDUR.ulangan }, (_, i) => ({ id: kode(g, i + 1), awal: g.awal, jenis: g.jenis, kondisi: g.kondisi, lama: g.lama, ulangan: i + 1 })));
+const UJI = { id: 'UJI', awal: 'UJI', jenis: 'Uji Coba (bukan dataset)', kondisi: 'Uji gas korek', lama: '-', ulangan: 1 };
+// ====================================================================================
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const META = new Set(['device', 'warmup']);
 const LIVE = [];               // buffer bacaan langsung (hanya untuk grafik, tidak masuk database)
 let alat = { terakhir: 0, device: null, warmup: false };
+const BFILE = join(DATA_DIR, 'baseline.json');
+let baseline = {};            // nilai ADC udara bersih per sensor, dipakai untuk hitung selisih real-time
+try { baseline = JSON.parse(readFileSync(BFILE, 'utf8')); } catch {}
+const PFILE = join(DATA_DIR, 'prosedur.json');   // durasi fase yang diatur dari dashboard (tetap tersimpan setelah restart)
+try { const d = JSON.parse(readFileSync(PFILE, 'utf8')); for (const k of ['tunggu', 'baca', 'bersih']) if (d[k] >= 1) PROSEDUR[k] = d[k]; } catch {}
 let run = null;                // pengambilan yang sedang berjalan { id, sample, t0, saved }
 
 const insert = db.prepare(
   'INSERT INTO pembacaan (ts, device, run, sample_id, jenis, kondisi, lama, ulangan, status, data) VALUES (?,?,?,?,?,?,?,?,0,?)');
+
+const norm = (s) => String(s ?? '').trim().replace(/\s+/g, ' ').slice(0, 60);
+const keyOf = (r) => [r.jenis, r.kondisi, r.lama].join('|').toLowerCase();
+// Kode sampel diketik sendiri (mis. O001). Jenis diambil dari huruf awal kode (K, O, A, I, OA) kecuali diisi manual.
+function rencana(b) {
+  const id = norm(b.kode).toUpperCase().replace(/\s/g, '');
+  const kondisi = norm(b.keterangan) || '-', lama = norm(b.lama) || '-';
+  if (id === 'UJI') return { id, jenis: 'Uji Coba (bukan dataset)', kondisi, lama, ulangan: 1 };
+  const jenis = norm(b.jenis) || JENIS_KODE[(id.match(/^[A-Z]+/) || [''])[0]];
+  if (!jenis) return { error: 'Kode baru: isi kolom Jenis sampel.' };
+  const d = id.match(/([1-9])$/);
+  const ulangan = d ? Number(d[1]) : db.prepare("SELECT COUNT(DISTINCT run) n FROM pembacaan WHERE status = 1 AND sample_id = ?").get(id).n + 1;
+  return { id, jenis, kondisi, lama, ulangan };
+}
 
 function fase() {
   if (!run) return null;
@@ -50,36 +95,61 @@ app.post('/api/data', (req, res) => {
 
 app.get('/api/live', (req, res) => {
   const rows = LIVE.slice(-(Math.min(Number(req.query.limit) || 150, 300)));
-  res.json({ sensors: [...new Set(rows.flatMap((r) => Object.keys(r).filter((k) => /^mq/.test(k))))].sort(urut), rows });
+  res.json({ baseline, sensors: [...new Set(rows.flatMap((r) => Object.keys(r).filter((k) => /^mq/.test(k))))].sort(urut), rows });
+});
+
+// Baseline = rata-rata 10 bacaan terakhir (± 20 detik) saat sensor di udara bersih
+app.post('/api/baseline', (req, res) => {
+  const rows = LIVE.slice(-10);
+  if (rows.length < 5 || Date.now() - alat.terakhir > 8000) return res.status(409).json({ error: 'Alat harus online dan sudah mengirim minimal 5 data.' });
+  const b = {};
+  for (const k of Object.keys(rows.at(-1)).filter((k) => /^mq/.test(k))) b[k] = Math.round(rows.reduce((a, r) => a + (r[k] || 0), 0) / rows.length);
+  baseline = b; writeFileSync(BFILE, JSON.stringify(b));
+  res.json({ ok: true, baseline });
+});
+app.delete('/api/baseline', (req, res) => { baseline = {}; writeFileSync(BFILE, '{}'); res.json({ ok: true }); });
+
+// Atur durasi fase dari dashboard (hanya saat tidak ada pengambilan yang berjalan)
+app.post('/api/prosedur', (req, res) => {
+  if (run && !(run.saved && fase().nama === 'SELESAI')) return res.status(409).json({ error: 'Durasi tidak bisa diubah saat pengambilan berjalan. Tekan Buang atau tunggu selesai.' });
+  const n = {};
+  for (const k of ['tunggu', 'baca', 'bersih']) {
+    const v = Math.round(Number(req.body?.[k]));
+    if (!Number.isFinite(v) || v < 1 || v > 3600) return res.status(400).json({ error: `Durasi ${k} harus 1–3600 detik.` });
+    n[k] = v;
+  }
+  Object.assign(PROSEDUR, n); writeFileSync(PFILE, JSON.stringify(n));
+  res.json({ ok: true, prosedur: PROSEDUR });
 });
 
 app.get('/api/state', (req, res) => {
   if (run?.saved && fase().nama === 'SELESAI') run = null;
-  const saved = db.prepare("SELECT sample_id, data FROM pembacaan WHERE status = 1 AND sample_id != 'UJI'").all();
-  const per = {};
-  for (const r of saved) {
-    const s = SAMPEL.find((x) => x.id === r.sample_id);
-    if (!s) continue;
-    const g = (per[s.awal] ??= { n: 0, ids: new Set(), sum: {} });
-    g.n++; g.ids.add(r.sample_id);
+  const rows = db.prepare("SELECT sample_id, jenis, kondisi, lama, run, data FROM pembacaan WHERE status = 1 AND sample_id != 'UJI' ORDER BY id").all();
+  const per = new Map();
+  for (const r of rows) {
+    const g = per.get(keyOf(r)) ?? { jenis: r.jenis, kondisi: r.kondisi, lama: r.lama, n: 0, runs: new Set(), ids: [], sum: {} };
+    g.n++; g.runs.add(r.run); if (!g.ids.includes(r.sample_id)) g.ids.push(r.sample_id);
     for (const [k, v] of Object.entries(JSON.parse(r.data))) g.sum[k] = (g.sum[k] || 0) + v;
+    per.set(keyOf(r), g);
   }
   const avg = (g) => Object.fromEntries(Object.entries(g.sum).map(([k, v]) => [k, Math.round(v / g.n)]));
-  const grup = GRUP.map((g) => {
-    const p = per[g.awal], ids = SAMPEL.filter((s) => s.awal === g.awal).map((s) => s.id);
-    return { ...g, rentang: `${ids[0]}–${ids[ids.length - 1]}`, n: p?.n ?? 0, ulanganSelesai: p?.ids.size ?? 0, avg: p ? avg(p) : {} };
-  });
-  const jenis = [...new Set(GRUP.map((g) => g.jenis))].map((j) => {
-    const ps = GRUP.filter((g) => g.jenis === j).map((g) => per[g.awal]).filter(Boolean);
-    const m = { n: 0, sum: {} };
-    ps.forEach((p) => { m.n += p.n; for (const [k, v] of Object.entries(p.sum)) m.sum[k] = (m.sum[k] || 0) + v; });
-    return { jenis: j, n: m.n, avg: m.n ? avg(m) : {} };
-  });
+  const rg = new Map(GRUP.map((g) => {
+    const ids = SAMPEL.filter((x) => x.awal === g.awal).map((x) => x.id);
+    return [keyOf(g), { jenis: g.jenis, kondisi: g.kondisi, lama: g.lama, rentang: `${ids[0]}–${ids[ids.length - 1]}`, n: 0, ulanganSelesai: 0, avg: {} }];
+  }));
+  for (const [k, g] of per) rg.set(k, { jenis: g.jenis, kondisi: g.kondisi, lama: g.lama, rentang: g.ids.length > 1 ? `${g.ids[0]}–${g.ids[g.ids.length - 1]}` : g.ids[0], n: g.n, ulanganSelesai: g.runs.size, avg: avg(g) });
+  const grup = [...rg.values()];
+  const jm = new Map();
+  for (const g of per.values()) {
+    const j = jm.get(g.jenis.toLowerCase()) ?? { jenis: g.jenis, n: 0, sum: {} };
+    j.n += g.n; for (const [k, v] of Object.entries(g.sum)) j.sum[k] = (j.sum[k] || 0) + v;
+    jm.set(g.jenis.toLowerCase(), j);
+  }
+  const jenis = [...jm.values()].map((j) => ({ jenis: j.jenis, n: j.n, avg: avg(j) }));
+  const ids = db.prepare('SELECT DISTINCT sample_id FROM pembacaan WHERE status = 1 ORDER BY sample_id').all().map((r) => r.sample_id);
   const f = fase();
   res.json({
-    prosedur: PROSEDUR, sampel: SAMPEL, uji: UJI,
-    selesai: [...new Set(saved.map((r) => r.sample_id))],
-    total: saved.length, grup, jenis,
+    prosedur: PROSEDUR, kodeJenis: JENIS_KODE, ids, total: rows.length, grup, jenis,
     alat: { online: Date.now() - alat.terakhir < 8000, device: alat.device, warmup: alat.warmup },
     run: run && { id: run.id, sample: run.sample, fase: f, draft: draftN(), saved: !!run.saved },
   });
@@ -95,14 +165,15 @@ app.get('/api/data', (req, res) => {
 
 // Mulai satu ulangan: TUNGGU -> BACA (data direkam sebagai draft) -> BERSIH
 app.post('/api/mulai', (req, res) => {
-  const sample = req.body?.id === 'UJI' ? UJI : SAMPEL.find((s) => s.id === req.body?.id);
-  if (!sample) return res.status(400).json({ error: 'ID Sampel tidak dikenal' });
+  if (!norm(req.body?.kode)) return res.status(400).json({ error: 'Isi kode sampel dulu.' });
+  const sample = rencana(req.body);
+  if (sample.error) return res.status(400).json({ error: sample.error });
   if (Date.now() - alat.terakhir > 8000) return res.status(409).json({ error: 'Alat belum mengirim data. Cek WiFi dan SERVER_URL.' });
   if (alat.warmup) return res.status(409).json({ error: 'Sensor masih pemanasan, tunggu selesai.' });
   if (run) {
     const f = fase();
     if (draftN() > 0 && !run.saved) return res.status(409).json({ error: 'Data sesi sebelumnya belum disimpan. Tekan Simpan atau Buang dulu.' });
-    if (f.nama !== 'SELESAI' && run.saved) return res.status(409).json({ error: 'Pembersihan sensor belum selesai (minimal 60 detik).' });
+    if (f.nama !== 'SELESAI' && run.saved) return res.status(409).json({ error: `Pembersihan sensor belum selesai (${PROSEDUR.bersih} detik).` });
     if (f.nama !== 'SELESAI' && !run.saved) return res.status(409).json({ error: 'Pengambilan masih berjalan. Tekan Buang untuk membatalkan.' });
   }
   run = { id: 'R' + Date.now(), sample, t0: Date.now(), saved: false };
@@ -115,7 +186,7 @@ app.post('/api/simpan', (req, res) => {
   if (f.nama === 'TUNGGU' || f.nama === 'BACA') return res.status(409).json({ error: 'Tunggu fase pembacaan selesai dulu.' });
   if (!n) return res.status(409).json({ error: 'Belum ada data terbaca.' });
   db.exec('BEGIN');
-  db.prepare('DELETE FROM pembacaan WHERE sample_id = ? AND status = 1').run(run.sample.id); // timpa ulangan lama
+  db.prepare('DELETE FROM pembacaan WHERE sample_id = ? AND status = 1').run(run.sample.id); // ulang kode yang sama = menimpa
   db.prepare('UPDATE pembacaan SET status = 1 WHERE run = ?').run(run.id);
   db.exec('COMMIT');
   run.saved = true;

@@ -1,13 +1,17 @@
 // Deteksi parfum: Original Non-Alcohol vs Alcohol-Based vs Inspired
-// Sensor: MQ-2, MQ-3, MQ-4, MQ-9 -> ESP32 -> HTTP POST ke server dashboard
+// Sensor: MQ-2, MQ-3, MQ-4, MQ-9 -> ESP32-C3 -> HTTP POST ke server dashboard
 // PENTING: output MQ bisa sampai 5 V, sedangkan ADC ESP32 maksimal 3,3 V. Pakai pembagi tegangan (mis. 10k + 20k).
 #include <WiFi.h>
 #include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 
-const char* WIFI_SSID = "NAMA_WIFI";
-const char* WIFI_PASS = "PASSWORD_WIFI";
-const char* SERVER_URL = "http://192.168.1.10:3000/api/data";  // IP laptop yang menjalankan server
+const char* WIFI_SSID = "XD";
+const char* WIFI_PASS = "apayapassnya";
+const char* SERVER_URL = "https://lab4parfume.up.railway.app/api/data";  // server dashboard di Railway (HTTPS)
 const char* DEVICE_ID = "esp32-1";
+
+const uint8_t PIN_POMPA = 10;        // pin kendali relay pompa
+const bool POMPA_AKTIF_HIGH = true;  // ganti false jika relay aktif LOW
 
 struct Sensor { const char* nama; uint8_t pin; };
 Sensor sensors[] = {   // sesuaikan pin dengan rangkaian. Tambah sensor baru = tambah satu baris.
@@ -18,9 +22,13 @@ Sensor sensors[] = {   // sesuaikan pin dengan rangkaian. Tambah sensor baru = t
 };
 const int JUMLAH = sizeof(sensors) / sizeof(sensors[0]);
 
-const uint32_t WARMUP_MS = 60000;    // pemanasan sensor setelah menyala (data tetap dikirim, tapi ditandai warmup)
+const uint32_t WARMUP_MS = 300000;   // pemanasan sensor 5 menit setelah menyala (data tetap dikirim, tapi ditandai warmup)
 const uint32_t INTERVAL_MS = 2000;   // harus sama dengan PROSEDUR.interval di server/rancangan.js
 const int SAMPEL = 10;               // rata-rata 10 pembacaan ADC per kiriman agar stabil
+
+void setPompa(bool on) {
+  digitalWrite(PIN_POMPA, on == POMPA_AKTIF_HIGH ? HIGH : LOW);
+}
 
 int bacaRata(uint8_t pin) {
   long total = 0;
@@ -43,6 +51,12 @@ void setup() {
     pinMode(sensors[i].pin, INPUT);
     analogSetPinAttenuation(sensors[i].pin, ADC_11db);
   }
+
+  pinMode(PIN_POMPA, OUTPUT);
+  setPompa(false);
+  // Tes pompa 3 detik saat alat menyala (hapus tanda // di dua baris berikut untuk mengetes):
+  // setPompa(true); delay(3000); setPompa(false);
+
   sambungWifi();
 }
 
@@ -60,9 +74,11 @@ void loop() {
   }
   json += "}";
 
+  WiFiClientSecure client;
+  client.setInsecure();   // tanpa cek sertifikat, cukup untuk keperluan proyek
   HTTPClient http;
-  http.setTimeout(3000);
-  http.begin(SERVER_URL);
+  http.setTimeout(8000);  // HTTPS butuh waktu lebih lama dari HTTP biasa
+  http.begin(client, SERVER_URL);
   http.addHeader("Content-Type", "application/json");
   int kode = http.POST(json);
   String balasan = kode > 0 ? http.getString() : "";   // berisi fase: TUNGGU / BACA / BERSIH / IDLE
@@ -70,5 +86,9 @@ void loop() {
 
   int a = balasan.indexOf("\"fase\":\"");
   String fase = a >= 0 ? balasan.substring(a + 8, balasan.indexOf('"', a + 8)) : "-";
+
+  // Pompa menyala saat pemanasan dan selama fase TUNGGU, BACA, BERSIH; mati saat IDLE
+  setPompa(warmup || fase == "TUNGGU" || fase == "BACA" || fase == "BERSIH");
+
   Serial.printf("%s -> HTTP %d | fase: %s%s\n", json.c_str(), kode, fase.c_str(), warmup ? " (pemanasan)" : "");
 }
