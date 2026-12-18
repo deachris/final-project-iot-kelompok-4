@@ -210,6 +210,11 @@ app.get('/api/export.csv', (req, res) => {
   res.send('\ufeff' + buildCsv(rows, sep === ';' ? ';' : ','));
 });
 
+app.delete('/api/data/:sample', (req, res) => {
+  const r = db.prepare('DELETE FROM pembacaan WHERE sample_id = ?').run(req.params.sample.toUpperCase());
+  res.json({ ok: true, dihapus: Number(r.changes) });
+});
+
 app.delete('/api/data', (req, res) => {
   run = null;
   db.exec("DELETE FROM pembacaan; DELETE FROM sqlite_sequence WHERE name = 'pembacaan';");
